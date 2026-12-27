@@ -43,11 +43,29 @@ def database_settings() -> DatabaseSettings:
         missing.append("DB_PASSWORD")
     if missing:
         raise ValueError(f"Set {', '.join(missing)} in .env or the environment (see .env.example).")
+    try:
+        port = int(os.environ["DB_PORT"])
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        raise ValueError("DB_PORT must be an integer from 1 to 65535.") from None
     return DatabaseSettings(
         host=os.environ["DB_HOST"],
-        port=int(os.environ["DB_PORT"]),
+        port=port,
         name=os.environ["DB_NAME"],
         user=os.environ["DB_USER"],
         password=os.environ["DB_PASSWORD"],
         ssl=ssl_enabled(),
+    )
+
+
+def connection_options() -> dict:
+    """pymysql.connect() arguments shared by the web app, the indexing scripts and the crawler."""
+    s = database_settings()
+    return dict(
+        host=s.host, port=s.port, user=s.user, password=s.password, database=s.name,
+        charset="utf8mb4", init_command="SET SESSION time_zone = '+00:00'",
+        # Without these, a connection the server dropped silently would block its thread for many minutes.
+        connect_timeout=10, read_timeout=30, write_timeout=30,
+        **ssl_options(),
     )

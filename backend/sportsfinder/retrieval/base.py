@@ -33,6 +33,17 @@ def top_k(article_ids: np.ndarray, scores: np.ndarray, k: int) -> list[Hit]:
     return [Hit(int(article_ids[i]), float(scores[i]), rank) for rank, i in enumerate(order, 1)]
 
 
+def best_per_article(rows: list[tuple[int, float]], k: int) -> list[Hit]:
+    """(article_id, score) rows for passages -> one hit per article, at its best passage's score."""
+    best: dict[int, float] = {}
+    for article_id, score in rows:
+        article_id, score = int(article_id), float(score)
+        if score > best.get(article_id, float("-inf")):
+            best[article_id] = score
+    ranked = sorted(best.items(), key=lambda item: (-item[1], item[0]))[:k]
+    return [Hit(article_id, score, rank) for rank, (article_id, score) in enumerate(ranked, 1)]
+
+
 def write_manifest(directory: Path, method: str, article_ids: np.ndarray, **extra) -> dict:
     manifest = {
         "method": method,

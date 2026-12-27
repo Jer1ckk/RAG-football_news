@@ -18,8 +18,9 @@ from sportsfinder.indexing.corpus import Article
 from sportsfinder.indexing.tidb_sync import sync
 from sportsfinder.rag import providers
 from sportsfinder.rag.providers import LLMError, OpenAICompatLLM, llm_from_env
-from sportsfinder.retrieval.tidb import (Connections, TidbBM25Retriever, TidbVectorRetriever, best_per_article,
-                                         cached, corpus_stats, vector_literal)
+from sportsfinder.retrieval.base import best_per_article
+from sportsfinder.retrieval.tidb import (Connections, TidbBM25Retriever, TidbVectorRetriever, cached,
+                                         corpus_stats, vector_literal)
 from tests.test_api import EchoLLM, fake_engine
 
 
@@ -120,6 +121,15 @@ class DatabaseTimeoutTest(unittest.TestCase):
             self.assertGreater(options[name], 0)
             self.assertLessEqual(options[name], 30)
         self.assertIn("ca", options["ssl"])
+
+    def test_bad_settings_are_named(self):
+        env = {"DB_HOST": "h", "DB_PORT": "70000", "DB_NAME": "n", "DB_USER": "u", "DB_PASSWORD": ""}
+        with patch.object(config, "load_dotenv"):
+            with patch.dict("os.environ", env, clear=True), self.assertRaisesRegex(ValueError, "DB_PORT must be"):
+                config.connection_options()
+            with patch.dict("os.environ", {"DB_HOST": "h"}, clear=True), \
+                    self.assertRaisesRegex(ValueError, "Set DB_PORT, DB_NAME, DB_USER, DB_PASSWORD"):
+                config.connection_options()
 
 
 class TidbSyncTest(unittest.TestCase):

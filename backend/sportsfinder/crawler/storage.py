@@ -1,18 +1,12 @@
 """MySQL article storage and source-level crawl state."""
 
-import os
 from datetime import datetime, timezone
 from hashlib import sha256
-from pathlib import Path
 
 import pymysql
-from dotenv import load_dotenv
 
-from sportsfinder.config import ssl_options
+from sportsfinder.config import connection_options
 from sportsfinder.dedup import content_hash, is_near_duplicate, title_key
-
-
-ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
 
 
 def publication_utc(value: datetime | None) -> datetime | None:
@@ -31,35 +25,8 @@ class ArticleStorage:
         self.source = source
         self.duplicates_skipped = 0
         self.checkpoint_source = checkpoint_source or source
-        load_dotenv(ENV_PATH, interpolate=False)
-        required = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER")
-        missing = [key for key in required if not os.getenv(key, "").strip()]
-        if "DB_PASSWORD" not in os.environ:
-            missing.append("DB_PASSWORD")
-        if missing:
-            raise ValueError(f"Set {', '.join(missing)} in .env or the environment (see .env.example).")
-        try:
-            port = int(os.environ["DB_PORT"])
-            if not 1 <= port <= 65535:
-                raise ValueError
-        except ValueError:
-            raise ValueError("DB_PORT must be an integer from 1 to 65535.") from None
-
-        self._settings = dict(
-            host=os.environ["DB_HOST"],
-            port=port,
-            user=os.environ["DB_USER"],
-            password=os.environ["DB_PASSWORD"],
-            database=os.environ["DB_NAME"],
-            charset="utf8mb4",
-            autocommit=True,
-            connect_timeout=10,
-            read_timeout=30,
-            write_timeout=30,
-            init_command="SET SESSION time_zone = '+00:00'",
-            **ssl_options(),
-        )
-        self._lock = sha256(f"sportsfinder:{os.environ['DB_NAME']}:{source}".encode()).hexdigest()
+        self._settings = connection_options() | {"autocommit": True}
+        self._lock = sha256(f"sportsfinder:{self._settings['database']}:{source}".encode()).hexdigest()
         self.connection = None
         self._open()
 

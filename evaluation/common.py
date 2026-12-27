@@ -47,7 +47,7 @@ def snapshot_sparse(method: str, limit: int):
     """TF-IDF/BM25 built over the snapshot only (idf must not see newer articles), cached in indexes/eval/."""
     from sportsfinder.config import INDEX_DIR
     from sportsfinder.indexing.__main__ import build
-    from sportsfinder.retrieval.__main__ import load
+    from sportsfinder.retrieval.loading import load
 
     directory = INDEX_DIR / "eval" / f"{method}-snapshot"
     manifest = directory / "manifest.json"
@@ -60,7 +60,7 @@ def snapshot_sparse(method: str, limit: int):
 def load_retrievers(methods: list[str] = METHODS) -> dict:
     """The four methods restricted to the frozen snapshot, whatever the live indexes hold now."""
     from sportsfinder.config import INDEX_DIR
-    from sportsfinder.retrieval.__main__ import load
+    from sportsfinder.retrieval.loading import load
     from sportsfinder.retrieval.hybrid import HybridRetriever
 
     limit = snapshot_max_id()

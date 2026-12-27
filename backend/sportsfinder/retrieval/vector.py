@@ -14,7 +14,7 @@ from typing import Protocol
 import numpy as np
 
 from sportsfinder.indexing.chunk import Chunk
-from sportsfinder.retrieval.base import Hit
+from sportsfinder.retrieval.base import Hit, best_per_article
 
 DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
 # bge models expect this prefix on queries (not on documents).
@@ -147,12 +147,9 @@ class VectorRetriever:
             n_results=min(total, k * 5),
             include=["metadatas", "distances"],
         )
-        best: dict[int, float] = {}
-        for metadata, distance in zip(result["metadatas"][0], result["distances"][0]):
-            article_id = int(metadata["article_id"])
-            best[article_id] = max(best.get(article_id, -1.0), 1.0 - distance)  # cosine similarity
-        ranked = sorted(best.items(), key=lambda item: (-item[1], item[0]))[:k]
-        return [Hit(article_id, score, rank) for rank, (article_id, score) in enumerate(ranked, 1)]
+        rows = [(metadata["article_id"], 1.0 - distance)  # cosine similarity
+                for metadata, distance in zip(result["metadatas"][0], result["distances"][0])]
+        return best_per_article(rows, k)
 
     def best_passages(self, query: str, article_ids: list[int]) -> dict[int, str]:
         """For each article, the text of its chunk closest to the query (the passage RAG shows the LLM)."""

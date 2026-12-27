@@ -19,7 +19,7 @@ from collections.abc import Callable, Sequence
 
 import numpy as np
 
-from sportsfinder.retrieval.base import Hit
+from sportsfinder.retrieval.base import Hit, best_per_article
 from sportsfinder.retrieval.vector import DEFAULT_MODEL, QUERY_PREFIX
 
 CANDIDATES_PER_RESULT = 5  # passages fetched per wanted article, so k distinct articles remain
@@ -89,17 +89,6 @@ class FastEmbedEmbedder:
 def vector_literal(vector: np.ndarray) -> str:
     """TiDB's text form of a VECTOR value: '[0.1,0.2,...]'."""
     return "[" + ",".join(f"{float(x):.6f}" for x in vector) + "]"
-
-
-def best_per_article(rows: list[tuple[int, float]], k: int) -> list[Hit]:
-    """(article_id, score) rows for passages -> one hit per article, at its best passage's score."""
-    best: dict[int, float] = {}
-    for article_id, score in rows:
-        article_id, score = int(article_id), float(score)
-        if score > best.get(article_id, float("-inf")):
-            best[article_id] = score
-    ranked = sorted(best.items(), key=lambda item: (-item[1], item[0]))[:k]
-    return [Hit(article_id, score, rank) for rank, (article_id, score) in enumerate(ranked, 1)]
 
 
 class TidbBM25Retriever:

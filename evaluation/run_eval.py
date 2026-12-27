@@ -48,7 +48,7 @@ def no_stem_variants() -> dict:
 
 
 def recency_variants(base: dict) -> dict:
-    from sportsfinder.retrieval.__main__ import published_lookup
+    from sportsfinder.retrieval.loading import published_lookup
     from sportsfinder.retrieval.recency import RecencyRetriever
 
     cache: dict[int, datetime | None] = {}

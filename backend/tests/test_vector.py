@@ -112,7 +112,7 @@ class HashEmbedder:
 class ReloadTest(unittest.TestCase):
     def test_reloaded_engine_sees_articles_added_by_another_process(self):
         from sportsfinder.api import app
-        from sportsfinder.retrieval import __main__ as retrieval
+        from sportsfinder.retrieval import loading
 
         temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # ChromaDB keeps its files open on Windows
         self.addCleanup(temp.cleanup)
@@ -122,7 +122,7 @@ class ReloadTest(unittest.TestCase):
         def load(method, path):
             return VectorRetriever(path, HashEmbedder()) if method == "vector" else MagicMock()
 
-        with patch.object(app, "INDEX_DIR", root), patch.object(retrieval, "load", load):
+        with patch.object(app, "INDEX_DIR", root), patch.object(loading, "load", load):
             running = app.load_engine().retrievers["vector"]
             running.add([(1, [Chunk(1, 0, "first")], {"source": "GOAL"})])
             self.assertEqual([h.article_id for h in running.search("first", 1)], [1])

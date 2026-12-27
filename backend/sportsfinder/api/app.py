@@ -61,7 +61,7 @@ class SearchEngine:
 
 def load_engine() -> SearchEngine:
     from sportsfinder.indexing import corpus
-    from sportsfinder.retrieval.__main__ import load, published_lookup
+    from sportsfinder.retrieval.loading import load, published_lookup
     from sportsfinder.retrieval.hybrid import HybridRetriever
     from sportsfinder.retrieval.recency import RecencyRetriever
     from sportsfinder.retrieval.vector import forget_open_databases

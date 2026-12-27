@@ -195,7 +195,8 @@ class MySQLCrawlTests(unittest.TestCase):
             clean = {name: value for name, value in environment.items() if not name.startswith("DB_")}
             result = run(
                 "-c", "import sys; from pathlib import Path; "
-                "from sportsfinder.crawler import storage; storage.ENV_PATH = Path(sys.argv[1]); "
+                "from sportsfinder import config; config.ENV_PATH = Path(sys.argv[1]); "
+                "from sportsfinder.crawler import storage; "
                 "db = storage.ArticleStorage('test-dotenv'); db.close()",
                 str(test_env_file), env=clean,
             )

@@ -7,7 +7,7 @@ from datetime import datetime
 
 import pymysql
 
-from sportsfinder.config import database_settings, ssl_options
+from sportsfinder.config import connection_options
 
 
 @dataclass(frozen=True)
@@ -21,14 +21,7 @@ class Article:
 
 
 def connect() -> pymysql.connections.Connection:
-    s = database_settings()
-    return pymysql.connect(
-        host=s.host, port=s.port, user=s.user, password=s.password, database=s.name,
-        charset="utf8mb4", init_command="SET SESSION time_zone = '+00:00'",
-        # Without these, a connection the server dropped silently would block its thread for many minutes.
-        connect_timeout=10, read_timeout=30, write_timeout=30,
-        **ssl_options(),
-    )
+    return pymysql.connect(**connection_options())
 
 
 def _where(min_id: int | None, max_id: int | None) -> tuple[str, list[int]]:
