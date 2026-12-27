@@ -1,4 +1,5 @@
 # SportsFinder
+## Website URL: https://sportsfinder.onrender.com/
 
 SportsFinder is a football news search engine with a question-answering feature, built for an Information Retrieval (IR) course. It crawls articles from GOAL and SoccerNews, stores them in MySQL, and lets you search them with four ranking methods. You can also ask a question and get a short answer, written by a language model, that cites the articles it used.
 
