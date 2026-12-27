@@ -1,10 +1,13 @@
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from sportsfinder.indexing.chunk import chunk_article
+from sportsfinder.indexing.chunk import Chunk, chunk_article
 from sportsfinder.retrieval.vector import VectorRetriever
 
 VOCAB = ["salah", "injury", "liverpool", "arsenal", "striker", "transfer", "chelsea", "manager"]
@@ -80,6 +83,55 @@ class VectorTest(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(self.retriever.search("salah"), [])
+
+
+# Run in a second process, like `python -m sportsfinder.indexing update` while the app is up.
+ADD_ARTICLE = """
+import sys
+from pathlib import Path
+from sportsfinder.indexing.chunk import Chunk
+from sportsfinder.retrieval.vector import VectorRetriever
+from tests.test_vector import HashEmbedder
+VectorRetriever(Path(sys.argv[1]), HashEmbedder()).add([(2, [Chunk(2, 0, "second")], {"source": "GOAL"})])
+"""
+
+
+class HashEmbedder:
+    """Every text gets its own direction, so a query finds exactly the same text."""
+
+    name = "hash"
+
+    def embed_documents(self, texts):
+        return np.array([self.embed_query(t) for t in texts])
+
+    def embed_query(self, text):
+        vector = np.random.default_rng(list(text.encode())).normal(size=8)
+        return vector / np.linalg.norm(vector)
+
+
+class ReloadTest(unittest.TestCase):
+    def test_reloaded_engine_sees_articles_added_by_another_process(self):
+        from sportsfinder.api import app
+        from sportsfinder.retrieval import __main__ as retrieval
+
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # ChromaDB keeps its files open on Windows
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        directory = root / "vector"
+
+        def load(method, path):
+            return VectorRetriever(path, HashEmbedder()) if method == "vector" else MagicMock()
+
+        with patch.object(app, "INDEX_DIR", root), patch.object(retrieval, "load", load):
+            running = app.load_engine().retrievers["vector"]
+            running.add([(1, [Chunk(1, 0, "first")], {"source": "GOAL"})])
+            self.assertEqual([h.article_id for h in running.search("first", 1)], [1])
+            subprocess.run([sys.executable, "-c", ADD_ARTICLE, str(directory)], check=True, timeout=60,
+                           cwd=Path(__file__).resolve().parents[1])
+            reloaded = app.load_engine().retrievers["vector"]
+        self.assertEqual([h.article_id for h in reloaded.search("second", 1)], [2])
+        self.assertEqual(reloaded.best_passages("second", [2]), {2: "second"})
+        self.assertEqual([h.article_id for h in running.search("first", 1)], [1])  # still serves requests meanwhile
 
 
 if __name__ == "__main__":

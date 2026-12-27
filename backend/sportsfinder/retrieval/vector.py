@@ -51,6 +51,17 @@ class SentenceTransformerEmbedder:
         return self.model.encode([prefix + text], normalize_embeddings=True, convert_to_numpy=True)[0]
 
 
+def forget_open_databases() -> None:
+    """Make the next VectorRetriever read ChromaDB from disk.
+
+    ChromaDB keeps one shared database object per folder in each process, and it does not notice
+    passages added by another process (the index update). Retrievers already open keep working.
+    """
+    from chromadb.api.shared_system_client import SharedSystemClient
+
+    SharedSystemClient.clear_system_cache()
+
+
 class VectorRetriever:
     name = "vector"
 

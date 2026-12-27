@@ -6,11 +6,12 @@ services:
     runtime: python
     plan: free
     region: virginia   # same AWS region as the TiDB cluster (us-east-1), so database calls are fast
+    autoDeployTrigger: checksPass   # deploy a commit only after its GitHub checks pass
     buildCommand: >-
-      pip install -r backend/requirements-web.txt &&
+      pip install -r backend/requirements-web.lock &&
       cd backend && python -c "from sportsfinder.retrieval.tidb import FastEmbedEmbedder; FastEmbedEmbedder()"
     startCommand: cd backend && uvicorn sportsfinder.api.app:app --host 0.0.0.0 --port $PORT --proxy-headers
-    healthCheckPath: /api/index/stats
+    healthCheckPath: /healthz   # must not touch the database; Render calls it every few seconds
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8

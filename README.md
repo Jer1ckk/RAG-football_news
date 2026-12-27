@@ -485,7 +485,7 @@ To try the hosted mode locally, install `backend/requirements-web.txt` and set `
 
 - **Who does what:** every hour GitHub Actions crawls new articles into TiDB, splits them into passages and embeds them (`tidb-sync`). Render only embeds the visitor's question. This keeps running while Render sleeps and while your own computer is off.
 - **Local and hosted data are separate:** the hourly crawl updates TiDB only. The local MySQL database and `indexes/` (including ChromaDB) change only when you crawl and index on your own computer.
-- **Sleeping:** to keep the site awake, have a free uptime monitor such as UptimeRobot request `https://<your-site>.onrender.com/api/index/stats` every 5 minutes. Render's free plan gives 750 hours a month, enough for one service awake all the time, but not two.
+- **Sleeping:** to keep the site awake, have a free uptime monitor such as UptimeRobot request `https://<your-site>.onrender.com/healthz` every 5 minutes. Render's free plan gives 750 hours a month, enough for one service awake all the time, but not two.
 - **Scheduled runs stop after 60 days without commits:** GitHub disables scheduled workflows in inactive repositories and emails you first. Re-enable it under **Actions → Crawl and sync**, or push any commit.
 - **Free limits:** TiDB Starter allows 5 GB of storage and 50 million Request Units a month (the full dataset uses about 0.4 GB). Past the Request Unit limit the database is slowed until the next month, not billed. Groq's limits are covered above.
 - **Dropped connections:** hosted databases sometimes close connections; the crawler reconnects once and retries.
@@ -840,6 +840,5 @@ These are suggestions. **None of them is implemented.**
 - Add Docker Compose for MySQL and the app, to shorten setup.
 - Provide a small sample dataset that can legally be shared, so newcomers can try the app without crawling.
 - Add login and rate limiting before any public deployment.
-- Run the tests automatically on each pull request.
 - Load `.env` in the Scrapy settings, so the contact email also applies to manual crawls.
 - Support more news sources.

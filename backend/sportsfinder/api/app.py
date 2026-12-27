@@ -29,6 +29,7 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 RESULTS_DIR = PROJECT_ROOT / "evaluation" / "results"
 SNIPPET_WORDS = 45
 RELOAD_CHECK_SECONDS = 10  # how often requests check whether the indexes changed on disk
+STATS_SECONDS = 5 * 60  # how long the hosted site reuses its article and passage counts
 PAGE_SIZE = 10     # results per page in the frontend
 RAG_SOURCES = 8   # passages given to the LLM (ASK_PASSAGES overrides it)
 RAG_DEPTH = 15    # results searched to find them
@@ -63,7 +64,9 @@ def load_engine() -> SearchEngine:
     from sportsfinder.retrieval.__main__ import load, published_lookup
     from sportsfinder.retrieval.hybrid import HybridRetriever
     from sportsfinder.retrieval.recency import RecencyRetriever
+    from sportsfinder.retrieval.vector import forget_open_databases
 
+    forget_open_databases()  # a reload must see what the index update just added
     retrievers = {m: load(m, INDEX_DIR / m) for m in ("tfidf", "bm25", "vector")}
     retrievers["hybrid"] = HybridRetriever([retrievers["bm25"], retrievers["vector"]])
 
@@ -99,7 +102,7 @@ def load_tidb_engine() -> SearchEngine:
     from sportsfinder.retrieval.hybrid import HybridRetriever
     from sportsfinder.retrieval.recency import RecencyRetriever
     from sportsfinder.retrieval.tidb import (Connections, FastEmbedEmbedder, TidbBM25Retriever,
-                                             TidbVectorRetriever, corpus_stats)
+                                             TidbVectorRetriever, cached, corpus_stats)
 
     db = Connections(corpus.connect)
     vector = TidbVectorRetriever(db, FastEmbedEmbedder())
@@ -118,7 +121,7 @@ def load_tidb_engine() -> SearchEngine:
         recency=lambda inner: RecencyRetriever(inner, published),
         passages=vector.best_passages,
         llm_factory=llm_from_env,
-        stats=lambda: corpus_stats(db),
+        stats=cached(lambda: corpus_stats(db), STATS_SECONDS),
     )
 
 
@@ -259,6 +262,11 @@ def create_app(engine_factory: Callable[[], SearchEngine] = load_engine, refresh
             "url": a.url, "snippet": snippet(a.content),
         } for a, score in topup.search(q, 3, exclude={r["article_id"] for r in results})]
         return {"fresh": fresh, "freshness": {**topup.status(), "checked_now": checked_now}}
+
+    @app.api_route("/healthz", methods=["GET", "HEAD"], include_in_schema=False)
+    async def healthz():
+        """Is the web process up? No database call: an outage there must not make the host restart us."""
+        return {"ok": True}
 
     @app.get("/api/search")
     def search(

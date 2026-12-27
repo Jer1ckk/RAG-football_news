@@ -14,6 +14,7 @@ web process stays small enough for a 512 MB free server.
 """
 
 import threading
+import time
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -25,7 +26,11 @@ CANDIDATES_PER_RESULT = 5  # passages fetched per wanted article, so k distinct 
 
 
 class Connections:
-    """One reusable database connection per thread (opening a TLS connection to TiDB is slow)."""
+    """One reusable database connection per thread (opening a TLS connection to TiDB is slow).
+
+    Autocommit is on: otherwise the first SELECT opens a transaction that never ends, and every
+    later query on that connection keeps seeing the database as it was then.
+    """
 
     def __init__(self, connect: Callable[[], object]):
         self._connect = connect
@@ -34,7 +39,9 @@ class Connections:
     def get(self):
         connection = getattr(self._local, "connection", None)
         if connection is None:
-            connection = self._local.connection = self._connect()
+            connection = self._connect()
+            connection.autocommit(True)  # kept by ping(reconnect=True) when it reconnects
+            self._local.connection = connection
         else:
             connection.ping(reconnect=True)
         return connection
@@ -147,8 +154,21 @@ class TidbVectorRetriever:
         return best
 
 
+def cached(load: Callable[[], dict], seconds: float, clock: Callable[[], float] = time.monotonic) -> Callable[[], dict]:
+    """Reuse load()'s last result for this long. A failure is raised and not kept."""
+    kept: tuple[float, dict] | None = None
+
+    def get() -> dict:
+        nonlocal kept
+        if kept is None or clock() - kept[0] >= seconds:
+            kept = (clock(), load())
+        return kept[1]
+
+    return get
+
+
 def corpus_stats(db: Connections) -> dict:
-    """Shaped like the local index manifests, for /api/index/stats."""
+    """Shaped like the local index manifests, for /api/index/stats. Reads both tables in full, so cache it."""
     articles, latest = db.query("SELECT COUNT(*), MAX(crawled_at) FROM articles")[0]
     chunks, chunked_articles = db.query("SELECT COUNT(*), COUNT(DISTINCT article_id) FROM chunks")[0]
     built = latest.isoformat(timespec="seconds") + "+00:00" if latest else None

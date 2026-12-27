@@ -32,6 +32,12 @@ const MAX_RESULTS = 50; // fetched once, then paged in the browser so ranks neve
 const pager = document.getElementById("pager");
 let controller = null;
 let current = null; // the last plain search: { key, data }
+let shownSearch = null; // the ?query part of the URL that the page is showing
+
+function pushUrl(params) {
+  history.pushState(null, "", `?${params}`);
+  shownSearch = location.search;
+}
 
 function selectedMethod() {
   return form.ownerDocument.querySelector('input[name="method"]:checked').value;
@@ -225,7 +231,7 @@ async function search({ push = true, ask = false, page = 1 } = {}) {
   if (!q) return;
   const params = new URLSearchParams({ q, method: selectedMethod() });
   if (ask) params.set("ask", "1");
-  if (push) history.pushState(null, "", `?${params}`);
+  if (push) pushUrl(params);
 
   controller?.abort();
   controller = new AbortController();
@@ -264,6 +270,7 @@ async function search({ push = true, ask = false, page = 1 } = {}) {
 }
 
 function loadFromUrl() {
+  shownSearch = location.search;
   const params = new URLSearchParams(location.search);
   input.value = params.get("q") ?? "";
   const method = params.get("method");
@@ -335,12 +342,15 @@ pager.addEventListener("click", (event) => {
   if (!button || !current) return;
   const params = new URLSearchParams(location.search);
   params.set("page", button.dataset.page);
-  history.pushState(null, "", `?${params}`);
+  pushUrl(params);
   showPage(Number(button.dataset.page));
   statusEl.scrollIntoView({ block: "start" });
   pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
 });
-window.addEventListener("popstate", loadFromUrl);
+window.addEventListener("popstate", () => {
+  // Clicking a citation (#r-1) also fires popstate; only a different search needs loading.
+  if (location.search !== shownSearch) loadFromUrl();
+});
 
 loadFromUrl();
 loadIndexInfo();

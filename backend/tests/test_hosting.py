@@ -13,12 +13,13 @@ from fastapi.testclient import TestClient
 from sportsfinder import config
 from sportsfinder.api.app import create_app
 from sportsfinder.api.limits import AnswerCache, AskLimiter, LimitReached, client_ip
+from sportsfinder.indexing import corpus
 from sportsfinder.indexing.corpus import Article
 from sportsfinder.indexing.tidb_sync import sync
 from sportsfinder.rag import providers
 from sportsfinder.rag.providers import LLMError, OpenAICompatLLM, llm_from_env
-from sportsfinder.retrieval.tidb import (TidbBM25Retriever, TidbVectorRetriever, best_per_article, corpus_stats,
-                                         vector_literal)
+from sportsfinder.retrieval.tidb import (Connections, TidbBM25Retriever, TidbVectorRetriever, best_per_article,
+                                         cached, corpus_stats, vector_literal)
 from tests.test_api import EchoLLM, fake_engine
 
 
@@ -76,6 +77,49 @@ class TidbRetrieverTest(unittest.TestCase):
         self.assertEqual(stats["articles"], 51388)
         self.assertEqual(stats["vector"]["chunks"], 142049)
         self.assertEqual(stats["vector"]["built_at"], "2026-12-19T08:00:00+00:00")
+
+
+class CachedTest(unittest.TestCase):
+    def test_reuses_result_until_it_expires_and_never_keeps_a_failure(self):
+        now, load = [0.0], MagicMock(side_effect=[RuntimeError("down"), {"articles": 1}, {"articles": 2}])
+        get = cached(load, 300, clock=lambda: now[0])
+        with self.assertRaises(RuntimeError):
+            get()
+        self.assertEqual(get(), {"articles": 1})
+        now[0] = 299
+        self.assertEqual(get(), {"articles": 1})
+        now[0] = 300
+        self.assertEqual(get(), {"articles": 2})
+        self.assertEqual(load.call_count, 3)
+
+
+class ConnectionsTest(unittest.TestCase):
+    def test_reused_connection_never_keeps_a_transaction_open(self):
+        """An open transaction would pin every later read to an old snapshot of the database."""
+        connection = MagicMock()
+        connection.cursor.return_value.__enter__.return_value.fetchall.return_value = [(1,)]
+        connect = MagicMock(return_value=connection)
+        db = Connections(connect)
+        self.assertEqual(db.query("SELECT 1"), [(1,)])
+        self.assertEqual(db.query("SELECT 1"), [(1,)])
+        connect.assert_called_once_with()
+        connection.autocommit.assert_called_once_with(True)
+        # Set before the first query, not after it.
+        names = [call[0] for call in connection.mock_calls]
+        self.assertLess(names.index("autocommit"), names.index("cursor"))
+
+
+class DatabaseTimeoutTest(unittest.TestCase):
+    def test_connections_cannot_wait_forever(self):
+        env = {"DB_HOST": "h", "DB_PORT": "4000", "DB_NAME": "n", "DB_USER": "u", "DB_PASSWORD": "", "DB_SSL": "on"}
+        with patch.object(config, "load_dotenv"), patch.dict("os.environ", env, clear=True), \
+                patch.object(corpus.pymysql, "connect") as connect:
+            corpus.connect()
+        options = connect.call_args.kwargs
+        for name in ("connect_timeout", "read_timeout", "write_timeout"):
+            self.assertGreater(options[name], 0)
+            self.assertLessEqual(options[name], 30)
+        self.assertIn("ca", options["ssl"])
 
 
 class TidbSyncTest(unittest.TestCase):
@@ -218,6 +262,23 @@ class PublicSiteTest(unittest.TestCase):
     def test_fewer_passages(self):
         body = self.client(rag_sources=1).post("/api/ask", json={"q": "liverpool", "method": "bm25"}).json()
         self.assertEqual(len(body["sources"]), 1)
+
+    def test_health_check_works_while_the_database_is_down(self):
+        def engine():
+            def down(*args):
+                raise RuntimeError("database down")
+
+            e = fake_engine(Path("unused"))
+            e.stats = e.articles = down
+            return e
+
+        with TestClient(create_app(engine), raise_server_exceptions=False) as client:
+            self.assertEqual(client.get("/api/index/stats").status_code, 500)
+            self.assertEqual(client.get("/healthz").json(), {"ok": True})
+            self.assertEqual(client.head("/healthz").status_code, 200)  # uptime monitors often send HEAD
+
+    def test_render_checks_the_health_endpoint(self):
+        self.assertIn("healthCheckPath: /healthz ", (config.PROJECT_ROOT / "render.yaml").read_text(encoding="utf-8"))
 
     def test_stats_from_database(self):
         temp = tempfile.TemporaryDirectory()
